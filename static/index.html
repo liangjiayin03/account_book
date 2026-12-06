@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>记账本</title>
+    <style>
+        * {box-sizing: border-box;font-family: "Microsoft Yahei", sans-serif;margin:0;padding:0;}
+        body {background-color: #f7f3ec;padding:24px 16px;max-width:900px;margin:0 auto;}
+        h1 {text-align:center;color:#6b5b4f;margin-bottom:24px;letter-spacing:3px;}
+        .stats-box {display:grid;grid-template-columns: repeat(3,1fr);gap:12px;margin-bottom:20px;}
+        .stat-item {background:#fffefb;border:2px solid #998b80;border-radius:8px;padding:14px;text-align:center;}
+        .stat-item .label {font-size:14px;color:#776a60;margin-bottom:6px;}
+        .income {color:#388e3c;font-weight:bold;font-size:20px;}
+        .expense {color:#c53929;font-weight:bold;font-size:20px;}
+        .balance {color:#444;font-weight:bold;font-size:20px;}
+        .form-card {background:#fffefb;border:2px solid #998b80;border-radius:8px;padding:16px;margin-bottom:20px;}
+        .row {display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;align-items:center;}
+        select,input,button {padding:9px 12px;font-size:15px;border:2px solid #bbb8b0;border-radius:6px;background:#fffefb;}
+        #addBtn {background:#c9d9bc;border-color:#889e79;color:#2d4424;cursor:pointer;font-weight:bold;}
+        .filter-bar {margin-bottom:12px;}
+        .filter-bar button {margin-right:6px;}
+        .filter-bar button.active {background:#e9d8dc;border-color:#b89aa4;}
+        .bill-list {background:#fffefb;border:2px solid #998b80;border-radius:8px;padding:16px;min-height:180px;}
+        .bill-left {display:flex;gap:12px;align-items:center;}
+        .cate {background:#eee;padding:2px 8px;border-radius:4px;font-size:13px;}
+        .time {color:#888;font-size:13px;}
+        .bill-right {display:flex;gap:10px;align-items:center;}
+        .del-btn {color:#c53929;background:transparent;border:none;cursor:pointer;font-size:14px;}
+        .empty {text-align:center;color:#888;padding:40px 0;}
+    </style>
+</head>
+<body>
+<h1>📒 简易记账本</h1>
+<div class="stats-box">
+    <div class="stat-item">
+        <div class="label">总收入</div>
+        <div class="income" id="income">0.00</div>
+    </div>
+    <div class="stat-item">
+        <div class="label">总支出</div>
+        <div class="expense" id="expense">0.00</div>
+    </div>
+    <div class="stat-item">
+        <div class="label">结余</div>
+        <div class="balance" id="balance">0.00</div>
+    </div>
+</div>
+
+<div class="form-card">
+    <div class="row">
+        <select id="typeSel">
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+        </select>
+        <select id="cateSel">
+            <option value="餐饮">餐饮</option>
+            <option value="交通">交通</option>
+            <option value="购物">购物</option>
+            <option value="房租">房租</option>
+            <option value="娱乐">娱乐</option>
+            <option value="工资">工资</option>
+            <option value="红包">红包</option>
+            <option value="其他">其他</option>
+        </select>
+        <input type="number" step="0.01" id="amountInp" placeholder="金额">
+        <input type="text" id="remarkInp" placeholder="备注">
+        <button id="addBtn">添加账单</button>
+    </div>
+</div>
+
+<div class="filter-bar">
+    <button class="active" data-filter="all">全部</button>
+    <button data-filter="expense">支出</button>
+    <button data-filter="income">收入</button>
+</div>
+
+<div class="bill-list" id="list">
+    <div class="empty">暂无账单记录</div>
+</div>
+
+<script>
+    let currentFilter = "all";
+    const listDom = document.getElementById("list");
+    const incomeDom = document.getElementById("income");
+    const expenseDom = document.getElementById("expense");
+    const balanceDom = document.getElementById("balance");
+
+    async function loadStats(){
+        const res = await fetch("/stats");
+        const data = await res.json();
+        incomeDom.innerText = data.income.toFixed(2);
+        expenseDom.innerText = data.expense.toFixed(2);
+        balanceDom.innerText = data.balance.toFixed(2);
+    }
+    async function loadBills(){
+        const res = await fetch("/account");
+        const bills = await res.json();
+        renderBills(bills);
+    }
+    function renderBills(bills){
+        listDom.innerHTML = "";
+        let filterList = bills;
+        if(currentFilter !== "all"){
+            filterList = bills.filter(b=>b.type === currentFilter);
+        }
+        if(filterList.length ===0){
+            listDom.innerHTML = `<div class="empty">暂无账单记录</div>`;
+            return;
+        }
+        filterList.forEach(b=>{
+            const div = document.createElement("div");
+            div.className = "bill-item";
+            const isIn = b.type === "income";
+            div.innerHTML = `
+            <div class="bill-left">
+                <span class="cate">${b.category}</span>
+                <span>${b.remark || "无备注"}</span>
+                <span class="time">${b.create_at}</span>
+            </div>
+            <div class="bill-right">
+                <span style="color:${isIn?'#388e3c':'#c53929'}">${isIn ? "+" : "-"}${b.amount.toFixed(2)}</span>
+                <button class="del-btn">删除</button>
+            </div>
+        `
+            const delBtn = div.querySelector(".del-btn");
+            delBtn.onclick = async ()=>{
+                if(!confirm("确定删除？")) return;
+                await fetch(`/account/${b.id}`,{method:"DELETE"});
+                refresh();
+            }
+            listDom.appendChild(div);
+        })
+    }
+    document.getElementById("addBtn").onclick = async ()=>{
+        const tp = document.getElementById("typeSel").value;
+        const cate = document.getElementById("cateSel").value;
+        const amount = parseFloat(document.getElementById("amountInp").value);
+        const remark = document.getElementById("remarkInp").value.trim();
+        if(isNaN(amount) || amount <=0){
+            alert("请输入合法金额！");
+            return;
+        }
+        await fetch("/account",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({type:tp,category:cate,amount:amount,remark:remark})
+        })
+        document.getElementById("amountInp").value = "";
+        document.getElementById("remarkInp").value = "";
+        refresh();
+    }
+    document.querySelectorAll(".filter-bar button").forEach(btn=>{
+        btn.onclick = ()=>{
+            document.querySelectorAll(".filter-bar button").forEach(b=>b.classList.remove("active"));
+            btn.classList.add("active");
+            currentFilter = btn.dataset.filter;
+            loadBills();
+        }
+    })
+    function refresh(){
+        loadStats();
+        loadBills();
+    }
+    refresh();
+</script>
+</body>
+</html>
