@@ -98,3 +98,6 @@ func (bh *billHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 		"balance": balance,
 	})
 }
+func (bh *billHandler) GetBill(w http.ResponseWriter, r *http.Request) {
+
+}
