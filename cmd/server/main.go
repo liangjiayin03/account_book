@@ -13,11 +13,11 @@ import (
 
 type Bill struct {
 	ID       int
-	Type     string // 收入income / 支出expense
-	Category string // 分类：餐饮、其他等
-	Amount   float64
-	Remark   string
-	CreateAt string
+	Type     string  // 收入income / 支出expense
+	Category string  // 分类：餐饮、其他等
+	Amount   float64 //金额
+	Remark   string  //备注
+	CreateAt string  //创建时间
 }
 
 // openDB 打开 sqlite 数据库
@@ -30,7 +30,7 @@ func openDB() (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 校验数据库真实连通，非常关键
+	// 校验数据库真实连通
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("ping数据库失败: %w", err)
@@ -68,7 +68,7 @@ func main() {
 	}
 	fmt.Println("✅ 表初始化完成")
 
-	// 把真实db传给handler！！！修复原BUG
+	// 把真实db传给handler    修复原BUG
 	hd := handler.NewBillHandler(db)
 
 	mux := http.NewServeMux()
