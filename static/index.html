@@ -28,6 +28,30 @@
         .bill-right {display:flex;gap:10px;align-items:center;}
         .del-btn {color:#c53929;background:transparent;border:none;cursor:pointer;font-size:14px;}
         .empty {text-align:center;color:#888;padding:40px 0;}
+        .bill-item {display: flex;justify-content: space-between;align-items: center;padding:12px 0;border-bottom:1px solid #ddd;gap:10px;}
+        .bill-item:last-child{border-bottom:none;}
+        .bill-img{width:40px;height:40px;object-fit:cover;border-radius:4px;cursor: pointer;}
+        .img-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.75);
+            z-index: 999;
+            justify-content: center;
+            align-items: center;
+            cursor: zoom-out;
+        }
+
+        .img-modal.show {
+            display: flex;
+        }
+
+        .img-modal img {
+            max-width: 90%;
+            max-height: 90%;
+            border-radius: 8px;
+        }
+
     </style>
 </head>
 <body>
@@ -46,6 +70,10 @@
         <div class="balance" id="balance">0.00</div>
     </div>
 </div>
+<div class="img-modal" id="imgModal">
+    <img id="modalImg" src="" alt="账单图片">
+</div>
+
 
 <div class="form-card">
     <div class="row">
@@ -65,7 +93,10 @@
         </select>
         <input type="number" step="0.01" id="amountInp" placeholder="金额">
         <input type="text" id="remarkInp" placeholder="备注">
+        <input type="file" required accept="image/*" hidden id="fileUploadBtn" onchange="fileUploadBtnChange(this)" />
+        <div id="xxxxxxxx" style="background: white; padding: 10px; border: 1px solid #889e79; cursor: pointer">+</div>
         <button id="addBtn">添加账单</button>
+
     </div>
 </div>
 
@@ -81,10 +112,46 @@
 
 <script>
     let currentFilter = "all";
+    let selectedImageBase64 = "";
     const listDom = document.getElementById("list");
     const incomeDom = document.getElementById("income");
     const expenseDom = document.getElementById("expense");
     const balanceDom = document.getElementById("balance");
+
+    const xxxxxxxxContainer = document.getElementById("xxxxxxxx");
+    const fileUploadBtn = document.getElementById("fileUploadBtn");
+
+    xxxxxxxxContainer.addEventListener("click", function () {
+        fileUploadBtn.click()
+    })
+
+
+    const imgModal = document.getElementById('imgModal');
+    const modalImg = document.getElementById('modalImg');
+
+    // 你的列表容器是 listDom（对应 id="list"）
+    listDom.addEventListener('click', function(e) {
+        if (e.target.classList.contains('bill-img')) {
+            modalImg.src = e.target.src;
+            imgModal.classList.add('show');
+        }
+    })
+
+    imgModal.addEventListener('click', function() {
+        imgModal.classList.remove('show');
+        modalImg.src = "";
+    })
+
+    function fileUploadBtnChange(event) {
+        const file = event.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (e) {
+            selectedImageBase64 = e.target.result;
+            xxxxxxxxContainer.innerHTML = `<img src="${selectedImageBase64}" height="100px" width="100px" style="object-fit:cover;border-radius:4px" />`
+        }
+        reader.readAsDataURL(file);
+    }
 
     async function loadStats(){
         const res = await fetch("/stats");
@@ -112,11 +179,13 @@
             const div = document.createElement("div");
             div.className = "bill-item";
             const isIn = b.type === "income";
+            const imgHtml = b.image ? `<img class="bill-img" src="${b.image}" alt="账单图片"/>` : "";
             div.innerHTML = `
             <div class="bill-left">
+                ${imgHtml}
                 <span class="cate">${b.category}</span>
                 <span>${b.remark || "无备注"}</span>
-                <span class="time">${b.create_at}</span>
+                <span class="time">${b.create_at || ""}</span>
             </div>
             <div class="bill-right">
                 <span style="color:${isIn?'#388e3c':'#c53929'}">${isIn ? "+" : "-"}${b.amount.toFixed(2)}</span>
@@ -137,15 +206,26 @@
         const cate = document.getElementById("cateSel").value;
         const amount = parseFloat(document.getElementById("amountInp").value);
         const remark = document.getElementById("remarkInp").value.trim();
+
         if(isNaN(amount) || amount <=0){
             alert("请输入合法金额！");
             return;
         }
+
+        /**
+         * http
+         * json
+         * formdata
+         * */
+
         await fetch("/account",{
             method:"POST",
             headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({type:tp,category:cate,amount:amount,remark:remark})
+            body: JSON.stringify({type:tp,category:cate,amount:amount,remark:remark,image: selectedImageBase64})
         })
+        fileUploadBtn.value = "";
+        selectedImageBase64 = "";
+        xxxxxxxxContainer.innerHTML = "+";
         document.getElementById("amountInp").value = "";
         document.getElementById("remarkInp").value = "";
         refresh();
