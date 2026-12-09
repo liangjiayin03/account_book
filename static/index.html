@@ -95,8 +95,8 @@
         <input type="text" id="remarkInp" placeholder="备注">
         <input type="file" required accept="image/*" hidden id="fileUploadBtn" onchange="fileUploadBtnChange(this)" />
         <div id="xxxxxxxx" style="background: white; padding: 10px; border: 1px solid #889e79; cursor: pointer">+</div>
+        <button id="cancelEditBtn" type="button" hidden>取消编辑</button>
         <button id="addBtn">添加账单</button>
-
     </div>
 </div>
 
@@ -112,6 +112,7 @@
 
 <script>
     let currentFilter = "all";
+    let editingId = null;
     let selectedImageBase64 = "";
     const listDom = document.getElementById("list");
     const incomeDom = document.getElementById("income");
@@ -128,8 +129,6 @@
 
     const imgModal = document.getElementById('imgModal');
     const modalImg = document.getElementById('modalImg');
-
-    // 你的列表容器是 listDom（对应 id="list"）
     listDom.addEventListener('click', function(e) {
         if (e.target.classList.contains('bill-img')) {
             modalImg.src = e.target.src;
@@ -189,9 +188,25 @@
             </div>
             <div class="bill-right">
                 <span style="color:${isIn?'#388e3c':'#c53929'}">${isIn ? "+" : "-"}${b.amount.toFixed(2)}</span>
+                <button class="edit-btn" type="button">编辑</button>
                 <button class="del-btn">删除</button>
             </div>
         `
+            div.querySelector(".edit-btn").onclick = () => {
+                editingId = b.id;
+                document.getElementById("typeSel").value = b.type;
+                document.getElementById("cateSel").value = b.category;
+                document.getElementById("amountInp").value = b.amount;
+                document.getElementById("remarkInp").value = b.remark || "";
+
+                fileUploadBtn.value = "";
+                selectedImageBase64 = b.image || "";
+                xxxxxxxxContainer.textContent = b.image ? "已保留原图，点击更换" : "+";
+
+                document.getElementById("addBtn").textContent = "保存修改";
+                document.getElementById("cancelEditBtn").hidden = false;
+                document.getElementById("amountInp").focus();
+            };
             const delBtn = div.querySelector(".del-btn");
             delBtn.onclick = async ()=>{
                 if(!confirm("确定删除？")) return;
@@ -201,35 +216,67 @@
             listDom.appendChild(div);
         })
     }
-    document.getElementById("addBtn").onclick = async ()=>{
-        const tp = document.getElementById("typeSel").value;
-        const cate = document.getElementById("cateSel").value;
-        const amount = parseFloat(document.getElementById("amountInp").value);
+    const addBtn = document.getElementById("addBtn");
+    const cancelEditBtn = document.getElementById("cancelEditBtn");
+
+    function resetBillForm() {
+        editingId = null;
+        selectedImageBase64 = "";
+        fileUploadBtn.value = "";
+        xxxxxxxxContainer.textContent = "+";
+
+        document.getElementById("amountInp").value = "";
+        document.getElementById("remarkInp").value = "";
+        addBtn.textContent = "添加账单";
+        cancelEditBtn.hidden = true;
+    }
+
+    cancelEditBtn.onclick = resetBillForm;
+
+    addBtn.onclick = async () => {
+        const type = document.getElementById("typeSel").value;
+        const category = document.getElementById("cateSel").value;
+        const amount = document.getElementById("amountInp").valueAsNumber;
         const remark = document.getElementById("remarkInp").value.trim();
 
-        if(isNaN(amount) || amount <=0){
-            alert("请输入合法金额！");
+        if (!Number.isFinite(amount) || amount <= 0) {
+            alert("请输入大于 0 的金额。");
             return;
         }
 
-        /**
-         * http
-         * json
-         * formdata
-         * */
+        const isEditing = editingId !== null;
+        const url = isEditing ? `/account/${editingId}` : "/account";
 
-        await fetch("/account",{
-            method:"POST",
-            headers:{"Content-Type":"application/json"},
-            body: JSON.stringify({type:tp,category:cate,amount:amount,remark:remark,image: selectedImageBase64})
-        })
-        fileUploadBtn.value = "";
-        selectedImageBase64 = "";
-        xxxxxxxxContainer.innerHTML = "+";
-        document.getElementById("amountInp").value = "";
-        document.getElementById("remarkInp").value = "";
-        refresh();
-    }
+        addBtn.disabled = true;
+        cancelEditBtn.disabled = true;
+
+        try {
+            const res = await fetch(url, {
+                method: isEditing ? "PUT" : "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    type,
+                    category,
+                    amount,
+                    remark,
+                    image: selectedImageBase64
+                })
+            });
+
+            if (!res.ok) {
+                alert("保存失败，表单内容已保留。");
+                return;
+            }
+
+            resetBillForm();
+            refresh();
+        } catch {
+            alert("连接失败，请先刷新账单列表确认是否已保存。");
+        } finally {
+            addBtn.disabled = false;
+            cancelEditBtn.disabled = false;
+        }
+    };
     document.querySelectorAll(".filter-bar button").forEach(btn=>{
         btn.onclick = ()=>{
             document.querySelectorAll(".filter-bar button").forEach(b=>b.classList.remove("active"));

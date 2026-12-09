@@ -97,7 +97,7 @@ func (bh *billHandler) UpdateBill(w http.ResponseWriter, r *http.Request) {
 		Category string  `json:"category"`
 		Amount   float64 `json:"amount"`
 		Remark   string  `json:"remark"`
-		Images   string  `json:"images"`
+		Image    string  `json:"image"`
 	}
 	err = json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
@@ -106,7 +106,7 @@ func (bh *billHandler) UpdateBill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rt, err := bh.db.Exec(`UPDATE bill SET type=?,category=?,amount=?,remark=?,images=? WHERE id=?`,
-		req.Type, req.Category, req.Amount, req.Remark, req.Images, id)
+		req.Type, req.Category, req.Amount, req.Remark, req.Image, id)
 	if err != nil {
 		http.Error(w, "更新失败:"+err.Error(), http.StatusInternalServerError)
 		return
@@ -117,6 +117,14 @@ func (bh *billHandler) UpdateBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderJSON(w, map[string]any{"ok": true})
+	if req.Type != "income" && req.Type != "expense" {
+		http.Error(w, "类型只能是 income 或 expense", http.StatusBadRequest)
+		return
+	}
+	if req.Amount <= 0 {
+		http.Error(w, "金额必须大于 0", http.StatusBadRequest)
+		return
+	}
 }
 
 // DeleteBill DELETE /account/{id} 删除账单
