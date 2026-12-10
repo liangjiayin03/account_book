@@ -8,6 +8,8 @@
         * {box-sizing: border-box;font-family: "Microsoft Yahei", sans-serif;margin:0;padding:0;}
         body {background-color: #f7f3ec;padding:24px 16px;max-width:900px;margin:0 auto;}
         h1 {text-align:center;color:#6b5b4f;margin-bottom:24px;letter-spacing:3px;}
+        .period-bar {display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;}
+        #allMonthsBtn[aria-pressed="true"] {background:#e9d8dc;border-color:#b89aa4;}
         .stats-box {display:grid;grid-template-columns: repeat(3,1fr);gap:12px;margin-bottom:20px;}
         .stat-item {background:#fffefb;border:2px solid #998b80;border-radius:8px;padding:14px;text-align:center;}
         .stat-item .label {font-size:14px;color:#776a60;margin-bottom:6px;}
@@ -21,6 +23,10 @@
         .filter-bar {margin-bottom:12px;}
         .filter-bar button {margin-right:6px;}
         .filter-bar button.active {background:#e9d8dc;border-color:#b89aa4;}
+        .tools-panel {background:#fffefb;border:1px solid #998b80;border-radius:8px;padding:12px;margin-bottom:12px;}
+        .tools-panel summary {cursor:pointer;margin-bottom:8px;}
+        .tools-panel label {display:inline-flex;gap:5px;align-items:center;flex-wrap:wrap;}
+        #categoryStats button,#categoryItems button {margin:3px 6px 3px 0;}
         .bill-list {background:#fffefb;border:2px solid #998b80;border-radius:8px;padding:16px;min-height:180px;}
         .bill-left {display:flex;gap:12px;align-items:center;}
         .cate {background:#eee;padding:2px 8px;border-radius:4px;font-size:13px;}
@@ -56,6 +62,11 @@
 </head>
 <body>
 <h1>📒 简易记账本</h1>
+<div class="period-bar">
+    <label for="monthFilter">账单月份</label>
+    <input type="month" id="monthFilter">
+    <button type="button" id="allMonthsBtn" aria-pressed="false">查看全部</button>
+</div>
 <div class="stats-box">
     <div class="stat-item">
         <div class="label">总收入</div>
@@ -81,31 +92,51 @@
             <option value="expense">支出</option>
             <option value="income">收入</option>
         </select>
-        <select id="cateSel">
-            <option value="餐饮">餐饮</option>
-            <option value="交通">交通</option>
-            <option value="购物">购物</option>
-            <option value="房租">房租</option>
-            <option value="娱乐">娱乐</option>
-            <option value="工资">工资</option>
-            <option value="红包">红包</option>
-            <option value="其他">其他</option>
-        </select>
+        <select id="cateSel" aria-label="账单分类"></select>
         <input type="number" step="0.01" id="amountInp" placeholder="金额">
         <input type="text" id="remarkInp" placeholder="备注">
         <input type="file" required accept="image/*" hidden id="fileUploadBtn" onchange="fileUploadBtnChange(this)" />
         <div id="xxxxxxxx" style="background: white; padding: 10px; border: 1px solid #889e79; cursor: pointer">+</div>
+        <button id="removeImageBtn" type="button" hidden>移除图片</button>
         <button id="cancelEditBtn" type="button" hidden>取消编辑</button>
         <label >账单日期 <input type="date" id="billDate" required></label>
         <button id="addBtn">添加账单</button>
     </div>
 </div>
 
+<details class="tools-panel">
+    <summary>管理分类</summary>
+    <form id="categoryForm" class="row">
+        <select id="categoryType" aria-label="分类类型">
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+        </select>
+        <label>分类名称 <input id="categoryName" required maxlength="40"></label>
+        <button type="submit">添加分类</button>
+    </form>
+    <div id="categoryItems"></div>
+</details>
+
+<details class="tools-panel" open>
+    <summary id="categoryStatsTitle">分类支出</summary>
+    <div id="categoryStats"></div>
+</details>
+
 <div class="filter-bar">
     <button class="active" data-filter="all">全部</button>
     <button data-filter="expense">支出</button>
     <button data-filter="income">收入</button>
 </div>
+<div class="row">
+    <label>分类 <select id="categoryFilter"><option value="">全部分类</option></select></label>
+    <label>开始日期 <input id="startFilter" type="date"></label>
+    <label>结束日期 <input id="endFilter" type="date"></label>
+    <label>备注 <input id="remarkFilter" type="search" placeholder="搜索关键词"></label>
+    <button type="button" id="resetFilters">清除筛选</button>
+    <button type="button" id="exportBtn" disabled>导出 CSV</button>
+</div>
+<p id="filterTotals" class="row" role="status"></p>
+<div id="deleteStatus" class="row" role="status"></div>
 
 <div class="bill-list" id="list">
     <div class="empty">暂无账单记录</div>
@@ -113,12 +144,115 @@
 
 <script>
     let currentFilter = "all";
+    let bills = [];
+    let latestRequest = 0;
+    let billLoadError = false;
     let editingId = null;
     let selectedImageBase64 = "";
     const listDom = document.getElementById("list");
     const incomeDom = document.getElementById("income");
     const expenseDom = document.getElementById("expense");
     const balanceDom = document.getElementById("balance");
+    const monthFilter = document.getElementById("monthFilter");
+    const allMonthsBtn = document.getElementById("allMonthsBtn");
+    const typeSel = document.getElementById("typeSel");
+    const cateSel = document.getElementById("cateSel");
+    const categoryFilter = document.getElementById("categoryFilter");
+    const startFilter = document.getElementById("startFilter");
+    const endFilter = document.getElementById("endFilter");
+    const remarkFilter = document.getElementById("remarkFilter");
+    const filterTotals = document.getElementById("filterTotals");
+    const exportBtn = document.getElementById("exportBtn");
+    const categoryStats = document.getElementById("categoryStats");
+    const categoryType = document.getElementById("categoryType");
+    const categoryItems = document.getElementById("categoryItems");
+    const removeImageBtn = document.getElementById("removeImageBtn");
+    const deleteStatus = document.getElementById("deleteStatus");
+    const pendingDeletes = new Map();
+    let filteredBills = [];
+    let imageSelection = 0;
+
+    const defaultCategories = {
+        expense: ["餐饮", "交通", "购物", "房租", "娱乐", "其他"],
+        income: ["工资", "红包", "其他"]
+    };
+    const categoryStorageKey = "account-book.categories.v1";
+    let categoryOverrides = {};
+    try {
+        categoryOverrides = JSON.parse(localStorage.getItem(categoryStorageKey)) || {};
+    } catch {
+        categoryOverrides = {};
+    }
+
+    function categoriesFor(type) {
+        const categories = new Map(defaultCategories[type].map(name => [name, true]));
+        for (const bill of bills) {
+            if (bill.type === type && bill.category) categories.set(bill.category, true);
+        }
+        for (const [name, enabled] of Object.entries(categoryOverrides[type] || {})) {
+            categories.set(name, enabled);
+        }
+        return categories;
+    }
+
+    function setCategory(type, name, enabled) {
+        const next = {...categoryOverrides, [type]: {...categoryOverrides[type], [name]: enabled}};
+        try {
+            localStorage.setItem(categoryStorageKey, JSON.stringify(next));
+        } catch {
+            alert("分类保存失败，请检查浏览器的站点存储设置。");
+            return false;
+        }
+        categoryOverrides = next;
+        updateBillCategories(cateSel.value, typeSel.value === originalType && cateSel.value === originalCategory);
+        updateFilterCategories();
+        renderCategorySettings();
+        renderView();
+        return true;
+    }
+
+    function updateBillCategories(selected = "", includeInactive = false) {
+        const categories = categoriesFor(typeSel.value);
+        cateSel.replaceChildren();
+        for (const [name, enabled] of categories) {
+            if (enabled) cateSel.add(new Option(name, name));
+        }
+        if (selected && includeInactive && !categories.get(selected)) {
+            cateSel.add(new Option(selected + "（历史分类）", selected));
+        }
+        if ([...cateSel.options].some(option => option.value === selected)) cateSel.value = selected;
+    }
+
+    function renderCategorySettings() {
+        categoryItems.replaceChildren();
+        const type = categoryType.value;
+        for (const [name, enabled] of categoriesFor(type)) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = (enabled ? "停用 " : "启用 ") + name;
+            button.onclick = () => {
+                setCategory(type, name, !enabled);
+            };
+            categoryItems.append(button);
+        }
+    }
+
+    let originalCategory = "";
+    let originalType = "";
+    typeSel.addEventListener("change", () => {
+        if (typeSel.value === originalType) {
+            updateBillCategories(originalCategory, true);
+        } else {
+            updateBillCategories();
+        }
+    });
+    categoryType.addEventListener("change", renderCategorySettings);
+    document.getElementById("categoryForm").addEventListener("submit", event => {
+        event.preventDefault();
+        const input = document.getElementById("categoryName");
+        const name = input.value.trim();
+        if (name && setCategory(categoryType.value, name, true)) input.value = "";
+    });
 
     const xxxxxxxxContainer = document.getElementById("xxxxxxxx");
     const fileUploadBtn = document.getElementById("fileUploadBtn");
@@ -142,83 +276,159 @@
         modalImg.src = "";
     })
 
-    function fileUploadBtnChange(event) {
-        const file = event.files[0];
+    function setBillImage(image, label = "+") {
+        imageSelection++;
+        selectedImageBase64 = image;
+        fileUploadBtn.value = "";
+        xxxxxxxxContainer.textContent = label;
+        removeImageBtn.hidden = !image;
+    }
+
+    removeImageBtn.onclick = () => setBillImage("");
+
+    function fileUploadBtnChange(input) {
+        const file = input.files[0];
         if (!file) return;
+        const selection = ++imageSelection;
         const reader = new FileReader();
-        reader.onload = function (e) {
-            selectedImageBase64 = e.target.result;
-            xxxxxxxxContainer.innerHTML = `<img src="${selectedImageBase64}" height="100px" width="100px" style="object-fit:cover;border-radius:4px" />`
-        }
+        reader.onload = () => {
+            if (selection !== imageSelection) return;
+            setBillImage(reader.result);
+            const preview = document.createElement("img");
+            preview.src = selectedImageBase64;
+            preview.alt = "账单图片预览";
+            preview.width = preview.height = 100;
+            preview.style.objectFit = "cover";
+            xxxxxxxxContainer.replaceChildren(preview);
+        };
         reader.readAsDataURL(file);
     }
 
-    async function loadStats(){
-        const res = await fetch("/stats");
-        const data = await res.json();
-        incomeDom.innerText = data.income.toFixed(2);
-        expenseDom.innerText = data.expense.toFixed(2);
-        balanceDom.innerText = data.balance.toFixed(2);
-    }
-    async function loadBills(){
-        const res = await fetch("/account");
-        const bills = await res.json();
-        renderBills(bills);
-    }
-    function renderBills(bills){
-        listDom.innerHTML = "";
-        bills = bills ?? [];
-        let filterList = bills;
-        if(currentFilter !== "all"){
-            filterList = bills.filter(b=>b.type === currentFilter);
+    function renderCategoryStats(month, expenses, total) {
+        document.getElementById("categoryStatsTitle").textContent = month ? "当月分类支出" : "全部月份分类支出";
+        categoryStats.replaceChildren();
+        if (!expenses.size) categoryStats.textContent = "暂无支出";
+        for (const [name, amount] of [...expenses].sort((a, b) => b[1] - a[1])) {
+            const button = document.createElement("button");
+            button.type = "button";
+            const share = total > 0 ? (amount / total * 100).toFixed(1) : "0.0";
+            button.textContent = name + " " + amount.toFixed(2) + "（" + share + "%）";
+            button.onclick = () => {
+                startFilter.value = endFilter.value = remarkFilter.value = "";
+                categoryFilter.value = name;
+                setTypeFilter("expense");
+                categoryFilter.focus();
+            };
+            categoryStats.append(button);
         }
-        if(filterList.length ===0){
-            listDom.innerHTML = `<div class="empty">暂无账单记录</div>`;
+    }
+
+    function sumBills(records) {
+        const totals = {income: 0, expense: 0};
+        for (const bill of records) {
+            if (bill.type === "income" || bill.type === "expense") totals[bill.type] += bill.amount;
+        }
+        return totals;
+    }
+
+    function renderView() {
+        if (billLoadError) {
+            incomeDom.textContent = expenseDom.textContent = balanceDom.textContent = "—";
+            listDom.innerHTML = '<div class="empty">账单加载失败，请刷新页面重试。</div>';
+            filteredBills = [];
+            exportBtn.disabled = true;
+            filterTotals.textContent = "";
+            categoryStats.textContent = "";
             return;
         }
-        filterList.forEach(b=>{
-            const div = document.createElement("div");
-            div.className = "bill-item";
-            const isIn = b.type === "income";
-            const imgHtml = b.image ? `<img class="bill-img" src="${b.image}" alt="账单图片"/>` : "";
-            div.innerHTML = `
-            <div class="bill-left">
-                ${imgHtml}
-                <span class="cate">${b.category}</span>
-                <span>${b.remark || "无备注"}</span>
-                <span class="time">${b.create_at || ""}</span>
-            </div>
-            <div class="bill-right">
-                <span style="color:${isIn?'#388e3c':'#c53929'}">${isIn ? "+" : "-"}${b.amount.toFixed(2)}</span>
-                <button class="edit-btn" type="button">编辑</button>
-                <button class="del-btn">删除</button>
-            </div>
-        `
-            div.querySelector(".edit-btn").onclick = () => {
-                editingId = b.id;
-                billDate.value = (b.create_at || "").slice(0, 10);
-                document.getElementById("typeSel").value = b.type;
-                document.getElementById("cateSel").value = b.category;
-                document.getElementById("amountInp").value = b.amount;
-                document.getElementById("remarkInp").value = b.remark || "";
 
-                fileUploadBtn.value = "";
-                selectedImageBase64 = b.image || "";
-                xxxxxxxxContainer.textContent = b.image ? "已保留原图，点击更换" : "+";
+        const month = monthFilter.value;
+        const monthBills = bills.filter(bill =>
+            !pendingDeletes.has(bill.id) && (!month || (bill.create_at || "").slice(0, 7) === month)
+        );
+        const {income, expense} = sumBills(monthBills);
+        incomeDom.textContent = income.toFixed(2);
+        expenseDom.textContent = expense.toFixed(2);
+        balanceDom.textContent = (income - expense).toFixed(2);
+        const expenses = new Map();
+        for (const bill of monthBills) {
+            if (bill.type === "expense") {
+                expenses.set(bill.category, (expenses.get(bill.category) || 0) + bill.amount);
+            }
+        }
+        renderCategoryStats(month, expenses, expense);
 
-                document.getElementById("addBtn").textContent = "保存修改";
-                document.getElementById("cancelEditBtn").hidden = false;
+        const category = categoryFilter.value;
+        const keyword = remarkFilter.value.trim().toLocaleLowerCase();
+        const start = startFilter.value;
+        const end = endFilter.value;
+        if (start && end && start > end) {
+            filteredBills = [];
+            exportBtn.disabled = true;
+            filterTotals.textContent = "开始日期必须早于或等于结束日期。";
+            renderBills([]);
+            return;
+        }
+
+        filteredBills = monthBills.filter(bill => {
+            const date = (bill.create_at || "").slice(0, 10);
+            return (currentFilter === "all" || bill.type === currentFilter)
+                && (!category || bill.category === category)
+                && (!start || date >= start)
+                && (!end || date <= end)
+                && (!keyword || (bill.remark || "").toLocaleLowerCase().includes(keyword));
+        });
+        const totals = sumBills(filteredBills);
+        filterTotals.textContent = filteredBills.length + " 笔 · 收入 " + totals.income.toFixed(2)
+            + " · 支出 " + totals.expense.toFixed(2) + " · 净额 " + (totals.income - totals.expense).toFixed(2);
+        exportBtn.disabled = !filteredBills.length;
+        renderBills(filteredBills);
+    }
+
+    function renderBills(records) {
+        listDom.innerHTML = "";
+        if (!records.length) {
+            listDom.innerHTML = '<div class="empty">暂无符合条件的账单</div>';
+            return;
+        }
+        for (const bill of records) {
+            const row = document.createElement("div");
+            row.className = "bill-item";
+            row.innerHTML = '<div class="bill-left"><span class="cate"></span><span class="remark"></span>'
+                + '<span class="time"></span></div><div class="bill-right"><span class="amount"></span>'
+                + '<button class="edit-btn" type="button">编辑</button><button class="del-btn" type="button">删除</button></div>';
+            row.querySelector(".cate").textContent = bill.category;
+            row.querySelector(".remark").textContent = bill.remark || "无备注";
+            row.querySelector(".time").textContent = bill.create_at || "";
+            const amount = row.querySelector(".amount");
+            amount.classList.add(bill.type === "income" ? "income" : "expense");
+            amount.textContent = (bill.type === "income" ? "+" : "-") + bill.amount.toFixed(2);
+            if (bill.image) {
+                const image = document.createElement("img");
+                image.className = "bill-img";
+                image.src = bill.image;
+                image.alt = "账单图片";
+                row.querySelector(".bill-left").prepend(image);
+            }
+            row.querySelector(".edit-btn").onclick = () => {
+                editingId = bill.id;
+                originalType = bill.type;
+                originalCategory = bill.category;
+                billDate.value = (bill.create_at || "").slice(0, 10);
+                typeSel.value = bill.type;
+                updateBillCategories(bill.category, true);
+                document.getElementById("amountInp").value = bill.amount;
+                document.getElementById("remarkInp").value = bill.remark || "";
+                setBillImage(bill.image || "", bill.image ? "已保留原图，点击更换" : "+");
+                addBtn.textContent = "保存修改";
+                cancelEditBtn.hidden = false;
                 document.getElementById("amountInp").focus();
             };
-            const delBtn = div.querySelector(".del-btn");
-            delBtn.onclick = async ()=>{
-                if(!confirm("确定删除？")) return;
-                await fetch(`/account/${b.id}`,{method:"DELETE"});
-                refresh();
-            }
-            listDom.appendChild(div);
-        })
+            row.querySelector(".del-btn").onclick = () => queueDelete(bill);
+            listDom.append(row);
+        }
     }
+
     const addBtn = document.getElementById("addBtn");
     const cancelEditBtn = document.getElementById("cancelEditBtn");
 
@@ -232,13 +442,24 @@
     }
 
     setBillDateToToday();
+    const currentMonth = billDate.value.slice(0, 7);
+    monthFilter.value = currentMonth;
+    monthFilter.addEventListener("change", () => {
+        allMonthsBtn.setAttribute("aria-pressed", String(!monthFilter.value));
+        renderView();
+    });
+    allMonthsBtn.addEventListener("click", () => {
+        monthFilter.value = "";
+        allMonthsBtn.setAttribute("aria-pressed", "true");
+        renderView();
+    });
 
     function resetBillForm() {
         setBillDateToToday();
         editingId = null;
-        selectedImageBase64 = "";
-        fileUploadBtn.value = "";
-        xxxxxxxxContainer.textContent = "+";
+        originalType = originalCategory = "";
+        updateBillCategories(cateSel.value);
+        setBillImage("");
 
         document.getElementById("amountInp").value = "";
         document.getElementById("remarkInp").value = "";
@@ -249,13 +470,17 @@
     cancelEditBtn.onclick = resetBillForm;
 
     addBtn.onclick = async () => {
-        const type = document.getElementById("typeSel").value;
-        const category = document.getElementById("cateSel").value;
+        const type = typeSel.value;
+        const category = cateSel.value;
         const amount = document.getElementById("amountInp").valueAsNumber;
         const remark = document.getElementById("remarkInp").value.trim();
 
         if (!Number.isFinite(amount) || amount <= 0) {
             alert("请输入大于 0 的金额。");
+            return;
+        }
+        if (!category) {
+            alert("请选择或添加一个分类。");
             return;
         }
 
@@ -295,18 +520,131 @@
             cancelEditBtn.disabled = false;
         }
     };
-    document.querySelectorAll(".filter-bar button").forEach(btn=>{
-        btn.onclick = ()=>{
-            document.querySelectorAll(".filter-bar button").forEach(b=>b.classList.remove("active"));
-            btn.classList.add("active");
-            currentFilter = btn.dataset.filter;
-            loadBills();
-        }
-    })
-    function refresh(){
-        loadStats();
-        loadBills();
+    const typeFilters = document.querySelectorAll(".filter-bar [data-filter]");
+    function setTypeFilter(type) {
+        currentFilter = type;
+        for (const button of typeFilters) button.classList.toggle("active", button.dataset.filter === type);
+        renderView();
     }
+
+    for (const button of typeFilters) button.onclick = () => setTypeFilter(button.dataset.filter);
+    for (const input of [categoryFilter, startFilter, endFilter]) {
+        input.addEventListener("change", renderView);
+    }
+    remarkFilter.addEventListener("input", renderView);
+    document.getElementById("resetFilters").onclick = () => {
+        categoryFilter.value = startFilter.value = endFilter.value = remarkFilter.value = "";
+        setTypeFilter("all");
+    };
+
+    function updateFilterCategories() {
+        const selected = categoryFilter.value;
+        const names = new Set([...categoriesFor("income").keys(), ...categoriesFor("expense").keys()]);
+        categoryFilter.replaceChildren(new Option("全部分类", ""));
+        for (const name of [...names].sort((a, b) => a.localeCompare(b, "zh-CN"))) {
+            categoryFilter.add(new Option(name, name));
+        }
+        if (names.has(selected)) categoryFilter.value = selected;
+    }
+
+    function csvCell(value) {
+        let text = String(value ?? "");
+        if (/^(?:\s*[=+@-]|[\t\r\n])/.test(text)) text = "'" + text;
+        return '"' + text.replaceAll('"', '""') + '"';
+    }
+
+    exportBtn.onclick = () => {
+        if (!filteredBills.length) return;
+        const rows = [["日期", "类型", "分类", "金额", "备注"]];
+        for (const bill of filteredBills) {
+            rows.push([(bill.create_at || "").slice(0, 10), bill.type === "income" ? "收入" : "支出",
+                bill.category, bill.amount.toFixed(2), bill.remark]);
+        }
+        const content = rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+        const url = URL.createObjectURL(new Blob(["\uFEFF", content], {type: "text/csv;charset=utf-8"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "账单-" + (monthFilter.value || "全部月份") + ".csv";
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    function queueDelete(bill) {
+        if (pendingDeletes.has(bill.id)) return;
+        if (editingId === bill.id) resetBillForm();
+
+        const notice = document.createElement("div");
+        notice.textContent = "待删除 #" + bill.id + "，可在 8 秒内撤销。 ";
+        const undo = document.createElement("button");
+        undo.type = "button";
+        undo.textContent = "撤销";
+        notice.append(undo);
+        deleteStatus.append(notice);
+
+        const timer = setTimeout(async () => {
+            notice.textContent = "正在删除账单 #" + bill.id + "…";
+            let deleted = false;
+            try {
+                const response = await fetch("/account/" + bill.id, {method: "DELETE"});
+                deleted = response.ok || response.status === 404;
+            } catch {
+                // Refresh below to reconcile the list if the server received the request.
+            }
+            pendingDeletes.delete(bill.id);
+            if (deleted) {
+                bills = bills.filter(record => record.id !== bill.id);
+                notice.remove();
+            } else {
+                notice.textContent = "删除账单 #" + bill.id + "失败，请核对列表后重试。";
+                const dismiss = document.createElement("button");
+                dismiss.type = "button";
+                dismiss.textContent = "关闭";
+                dismiss.onclick = () => notice.remove();
+                notice.append(dismiss);
+            }
+            renderView();
+            refresh();
+        }, 8000);
+        pendingDeletes.set(bill.id, timer);
+        undo.onclick = () => {
+            clearTimeout(timer);
+            pendingDeletes.delete(bill.id);
+            notice.remove();
+            renderView();
+        };
+        renderView();
+    }
+
+    window.addEventListener("beforeunload", event => {
+        if (!pendingDeletes.size) return;
+        event.preventDefault();
+        event.returnValue = "";
+    });
+    async function refresh() {
+        const request = ++latestRequest;
+        try {
+            const response = await fetch("/account");
+            if (!response.ok) throw new Error("账单加载失败");
+            const records = await response.json();
+            if (request !== latestRequest) return;
+            bills = (records ?? []).sort((a, b) =>
+                (b.create_at || "").slice(0, 10).localeCompare((a.create_at || "").slice(0, 10)) || b.id - a.id
+            );
+            billLoadError = false;
+            updateFilterCategories();
+            updateBillCategories(cateSel.value, typeSel.value === originalType && cateSel.value === originalCategory);
+            renderCategorySettings();
+        } catch {
+            if (request !== latestRequest) return;
+            billLoadError = true;
+        }
+        renderView();
+    }
+    updateBillCategories();
+    updateFilterCategories();
+    renderCategorySettings();
     refresh();
 </script>
 </body>
