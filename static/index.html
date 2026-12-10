@@ -96,6 +96,7 @@
         <input type="file" required accept="image/*" hidden id="fileUploadBtn" onchange="fileUploadBtnChange(this)" />
         <div id="xxxxxxxx" style="background: white; padding: 10px; border: 1px solid #889e79; cursor: pointer">+</div>
         <button id="cancelEditBtn" type="button" hidden>取消编辑</button>
+        <label >账单日期 <input type="date" id="billDate" required></label>
         <button id="addBtn">添加账单</button>
     </div>
 </div>
@@ -166,6 +167,7 @@
     }
     function renderBills(bills){
         listDom.innerHTML = "";
+        bills = bills ?? [];
         let filterList = bills;
         if(currentFilter !== "all"){
             filterList = bills.filter(b=>b.type === currentFilter);
@@ -194,6 +196,7 @@
         `
             div.querySelector(".edit-btn").onclick = () => {
                 editingId = b.id;
+                billDate.value = (b.create_at || "").slice(0, 10);
                 document.getElementById("typeSel").value = b.type;
                 document.getElementById("cateSel").value = b.category;
                 document.getElementById("amountInp").value = b.amount;
@@ -219,7 +222,19 @@
     const addBtn = document.getElementById("addBtn");
     const cancelEditBtn = document.getElementById("cancelEditBtn");
 
+    const billDate = document.getElementById("billDate");
+
+    function setBillDateToToday() {
+        const now = new Date();
+        const month = String(now.getMonth() + 1).padStart(2, "0");
+        const day = String(now.getDate()).padStart(2, "0");
+        billDate.value = [now.getFullYear(), month, day].join("-");
+    }
+
+    setBillDateToToday();
+
     function resetBillForm() {
+        setBillDateToToday();
         editingId = null;
         selectedImageBase64 = "";
         fileUploadBtn.value = "";
@@ -245,6 +260,8 @@
         }
 
         const isEditing = editingId !== null;
+        if (!billDate.reportValidity()) return;
+
         const url = isEditing ? `/account/${editingId}` : "/account";
 
         addBtn.disabled = true;
@@ -259,7 +276,8 @@
                     category,
                     amount,
                     remark,
-                    image: selectedImageBase64
+                    image: selectedImageBase64,
+                    date: billDate.value
                 })
             });
 

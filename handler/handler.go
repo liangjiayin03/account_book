@@ -59,6 +59,7 @@ func (bh *billHandler) AddBill(w http.ResponseWriter, r *http.Request) {
 		Amount   float64 `json:"amount"`
 		Remark   string  `json:"remark"`
 		Image    string  `json:"image"`
+		Date     string  `json:"date"`
 	}
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
@@ -70,10 +71,18 @@ func (bh *billHandler) AddBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	now := time.Now().Format("2006-01-02 15:04")
+	createdAt := time.Now().Format("2006-01-02 15:04")
+	if req.Date != "" {
+		date, err := time.Parse(time.DateOnly, req.Date)
+		if err != nil || date.Year() < 1 {
+			http.Error(w, "账单日期无效", http.StatusBadRequest)
+			return
+		}
+		createdAt = date.Format(time.DateOnly)
+	}
 	res, err := bh.db.Exec(
 		`INSERT INTO bill(type, category, amount, remark, create_at, images) VALUES (?,?,?,?,?,?)`,
-		req.Type, req.Category, req.Amount, req.Remark, now, req.Image,
+		req.Type, req.Category, req.Amount, req.Remark, createdAt, req.Image,
 	)
 	if err != nil {
 		http.Error(w, "插入数据库失败:"+err.Error(), http.StatusInternalServerError)
@@ -98,6 +107,7 @@ func (bh *billHandler) UpdateBill(w http.ResponseWriter, r *http.Request) {
 		Amount   float64 `json:"amount"`
 		Remark   string  `json:"remark"`
 		Image    string  `json:"image"`
+		Date     string  `json:"date"`
 	}
 	err = json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
@@ -105,8 +115,25 @@ func (bh *billHandler) UpdateBill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rt, err := bh.db.Exec(`UPDATE bill SET type=?,category=?,amount=?,remark=?,images=? WHERE id=?`,
-		req.Type, req.Category, req.Amount, req.Remark, req.Image, id)
+	if req.Date != "" {
+		date, err := time.Parse(time.DateOnly, req.Date)
+		if err != nil || date.Year() < 1 {
+			http.Error(w, "账单日期无效", http.StatusBadRequest)
+			return
+		}
+		req.Date = date.Format(time.DateOnly)
+	}
+
+	rt, err := bh.db.Exec(
+		`UPDATE bill SET type=?, category=?, amount=?, remark=?, images=?,
+			create_at=CASE
+				WHEN ? = '' OR substr(create_at, 1, 10) = ? THEN create_at
+				ELSE ?
+			END
+		 WHERE id=?`,
+		req.Type, req.Category, req.Amount, req.Remark, req.Image,
+		req.Date, req.Date, req.Date, id,
+	)
 	if err != nil {
 		http.Error(w, "更新失败:"+err.Error(), http.StatusInternalServerError)
 		return
